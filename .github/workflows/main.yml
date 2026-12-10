@@ -1,0 +1,49 @@
+
+name: A52Q Linux Kernel Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential flex \
+            libssl-dev libelf-dev \
+            device-tree-compiler \
+            gcc-aarch64-linux-gnu \
+            git make python3
+
+      - name: Clone A52Q kernel source
+        run: |
+          git clone --depth 1 \
+            --branch obs/a52q-integ \
+            https://github.com/miromraz/linux.git kernel
+
+      - name: Configure kernel
+        working-directory: kernel
+        run: |
+          make ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            a52q_defconfig
+
+      - name: Build kernel and device trees
+        working-directory: kernel
+        run: |
+          make -j2 ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            Image.gz dtbs
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52q-kernel-build
+          path: |
+            kernel/arch/arm64/boot/Image.gz
+            kernel/arch/arm64/boot/dts/qcom/*.dtb
+          if-no-files-found: error
+          
