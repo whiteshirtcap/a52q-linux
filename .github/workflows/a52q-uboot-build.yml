@@ -47,7 +47,12 @@ jobs:
 
           cp kernel/arch/arm64/boot/dts/qcom/sm7125-samsung-a52q.dts "$DTS_DIR/"
           cp kernel/arch/arm64/boot/dts/qcom/sm7125-samsung-common.dtsi "$DTS_DIR/"
+          cp kernel/arch/arm64/boot/dts/qcom/sc7180.dtsi "$DTS_DIR/"
+          cp kernel/arch/arm64/boot/dts/qcom/sm7125.dtsi "$DTS_DIR/"
+          cp kernel/arch/arm64/boot/dts/qcom/pm6150.dtsi "$DTS_DIR/"
+          cp kernel/arch/arm64/boot/dts/qcom/pm6150l.dtsi "$DTS_DIR/"
 
+          cp -a kernel/include/dt-bindings/. u-boot/dts/upstream/include/dt-bindings/
           copy_header() {
             src="kernel/include/dt-bindings/$1"
             dst="u-boot/dts/upstream/include/dt-bindings/$1"
@@ -64,6 +69,7 @@ jobs:
           copy_header sound/qcom,q6dsp-lpass-ports.h
           copy_header media/video-interfaces.h
 
+          test -f "$DTS_DIR/sc7180.dtsi"
           test -f "$DTS_DIR/sm7125.dtsi"
           test -f "$DTS_DIR/pm6150.dtsi"
           test -f "$DTS_DIR/pm6150l.dtsi"
