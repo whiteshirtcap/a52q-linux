@@ -1,0 +1,127 @@
+name: A52Q U-Boot Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-uboot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential flex \
+            gcc-aarch64-linux-gnu \
+            device-tree-compiler \
+            libssl-dev libgnutls28-dev \
+            libncurses-dev python3 python3-dev \
+            swig make git
+
+      - name: Checkout A52Q project notes
+        uses: actions/checkout@v4
+
+      - name: Clone U-Boot source
+        run: |
+          git clone --depth 1 \
+            --branch v2026.10-rc5 \
+            https://github.com/u-boot/u-boot.git u-boot
+
+      - name: Clone A52Q kernel device-tree source
+        run: |
+          git clone --depth 1 \
+            --branch obs/a52q-integ \
+            https://github.com/miromraz/linux.git kernel
+
+      - name: Add A52Q device-tree files
+        run: |
+          set -eux
+
+          DTS_DIR="u-boot/dts/upstream/src/arm64/qcom"
+          mkdir -p "$DTS_DIR"
+
+          cp kernel/arch/arm64/boot/dts/qcom/sm7125-samsung-a52q.dts "$DTS_DIR/"
+          cp kernel/arch/arm64/boot/dts/qcom/sm7125-samsung-common.dtsi "$DTS_DIR/"
+
+          copy_header() {
+            src="kernel/include/dt-bindings/$1"
+            dst="u-boot/dts/upstream/include/dt-bindings/$1"
+            if [ ! -f "$dst" ]; then
+              mkdir -p "$(dirname "$dst")"
+              cp "$src" "$dst"
+            fi
+          }
+
+          copy_header clock/qcom,camcc-sc7180.h
+          copy_header interrupt-controller/irq.h
+          copy_header sound/qcom,q6afe.h
+          copy_header sound/qcom,q6asm.h
+          copy_header sound/qcom,q6dsp-lpass-ports.h
+          copy_header media/video-interfaces.h
+
+          test -f "$DTS_DIR/sm7125.dtsi"
+          test -f "$DTS_DIR/pm6150.dtsi"
+          test -f "$DTS_DIR/pm6150l.dtsi"
+
+      - name: Create A52Q U-Boot configuration fragment
+        run: |
+          cat > u-boot/board/qualcomm/a52q.config <<'EOF'
+          CONFIG_DEFAULT_DEVICE_TREE="qcom/sm7125-samsung-a52q"
+          CONFIG_BLKMAP=y
+          CONFIG_CMD_BLKMAP=y
+          CONFIG_CMD_PMIC=y
+          CONFIG_WATCHDOG_AUTOSTART=y
+          CONFIG_TEXT_BASE=0x80080000
+          EOF
+
+      - name: Configure U-Boot
+        working-directory: u-boot
+        run: |
+          make O=.output \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            qcom_defconfig qcom-phone.config a52q.config
+
+      - name: Build U-Boot
+        working-directory: u-boot
+        run: |
+          make O=.output \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            -j2
+
+      - name: Verify build outputs
+        working-directory: u-boot
+        run: |
+          set -eux
+
+          test -s .output/u-boot-nodtb.bin
+          test -s .output/u-boot.bin
+
+          DTB="$(find .output -type f \
+            -name 'sm7125-samsung-a52q.dtb' \
+            -size +0c -print -quit)"
+
+          test -n "$DTB"
+          test -s "$DTB"
+
+          mkdir -p ../artifacts
+          cp .output/u-boot-nodtb.bin ../artifacts/
+          cp .output/u-boot.bin ../artifacts/
+          cp "$DTB" ../artifacts/sm7125-samsung-a52q.dtb
+
+          file ../artifacts/*
+          sha256sum ../artifacts/*
+
+      - name: Upload U-Boot build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52q-uboot-phase1
+          path: |
+            artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+          
