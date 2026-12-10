@@ -32,7 +32,14 @@ jobs:
       - name: Install packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cpio mkbootimg device-tree-compiler
+          sudo apt-get install -y cpio device-tree-compiler python3 git
+      - name: Get AOSP mkbootimg
+        run: |
+          git clone --depth 1 \
+            --branch android12-release \
+            https://android.googlesource.com/platform/system/tools/mkbootimg \
+            mkbootimg-src
+          test -s mkbootimg-src/mkbootimg.py
 
       - name: Verify input files
         run: |
@@ -60,7 +67,7 @@ jobs:
             find . -print | cpio -o -H newc 2>/dev/null | gzip -9 -n
           ) > out/ramdisk.gz
 
-          mkbootimg \
+          python3 mkbootimg-src/mkbootimg.py \
             --kernel out/kpayload.bin \
             --ramdisk out/ramdisk.gz \
             --base 0x0 \
