@@ -52,7 +52,8 @@ jobs:
           cp kernel/arch/arm64/boot/dts/qcom/pm6150.dtsi "$DTS_DIR/"
           cp kernel/arch/arm64/boot/dts/qcom/pm6150l.dtsi "$DTS_DIR/"
 
-          cp -a kernel/include/dt-bindings/. u-boot/dts/upstream/include/dt-bindings/
+          cp -aL kernel/include/dt-bindings/. u-boot/dts/upstream/include/dt-bindings/
+          test -s u-boot/dts/upstream/include/dt-bindings/input/linux-event-codes.h
           copy_header() {
             src="kernel/include/dt-bindings/$1"
             dst="u-boot/dts/upstream/include/dt-bindings/$1"
