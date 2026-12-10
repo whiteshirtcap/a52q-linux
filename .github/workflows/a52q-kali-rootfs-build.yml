@@ -1,0 +1,107 @@
+
+name: A52Q Kali ARM64 RootFS Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rootfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Install ARM64 rootfs tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            debootstrap \
+            qemu-user-static \
+            binfmt-support \
+            arch-test \
+            ca-certificates \
+            tar \
+            xz-utils
+
+      - name: Enable ARM64 emulation
+        run: |
+          sudo update-binfmts --enable qemu-aarch64 || true
+          sudo test -x /usr/bin/qemu-aarch64-static
+
+      - name: Bootstrap Kali ARM64
+        run: |
+          sudo debootstrap \
+            --foreign \
+            --arch=arm64 \
+            --variant=minbase \
+            kali-rolling \
+            rootfs \
+            http://http.kali.org/kali
+
+      - name: Complete ARM64 bootstrap
+        run: |
+          sudo install -D \
+            /usr/bin/qemu-aarch64-static \
+            rootfs/usr/bin/qemu-aarch64-static
+
+          sudo cp /etc/resolv.conf rootfs/etc/resolv.conf
+
+          sudo chroot rootfs \
+            /debootstrap/debootstrap --second-stage
+
+      - name: Configure Kali base system
+        run: |
+          sudo tee rootfs/etc/apt/sources.list >/dev/null <<'EOF'
+          deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware
+          EOF
+
+          echo a52q-kali > /tmp/hostname
+          sudo install -m 0644 /tmp/hostname rootfs/etc/hostname
+
+          sudo mkdir -p rootfs/etc
+          sudo touch rootfs/etc/fstab
+
+          sudo chroot rootfs /usr/bin/env bash -c \
+            'apt-get clean && rm -rf /var/lib/apt/lists/*'
+
+          sudo rm -f rootfs/usr/bin/qemu-aarch64-static
+
+      - name: Verify ARM64 root filesystem
+        run: |
+          test -x rootfs/bin/sh
+          test -x rootfs/usr/bin/apt
+          test -f rootfs/etc/debian_version
+
+          sudo chroot rootfs /bin/sh -c \
+            'dpkg --print-architecture'
+
+          sudo chroot rootfs /bin/sh -c \
+            'grep -q kali-rolling /etc/apt/sources.list'
+
+      - name: Package Kali ARM64 rootfs
+        run: |
+          sudo tar \
+            --numeric-owner \
+            --xattrs \
+            --acls \
+            -C rootfs \
+            -cJf kali-a52q-arm64-rootfs.tar.xz .
+
+          sha256sum kali-a52q-arm64-rootfs.tar.xz \
+            > SHA256SUMS
+
+          ls -lh kali-a52q-arm64-rootfs.tar.xz
+          cat SHA256SUMS
+
+      - name: Upload Kali rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52q-kali-arm64-rootfs
+          path: |
+            kali-a52q-arm64-rootfs.tar.xz
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+          
