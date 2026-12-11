@@ -1,0 +1,87 @@
+
+name: A52Q Kali ARM64 RootFS Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rootfs:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Enable ARM64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Pull official Kali ARM64 image
+        run: |
+          docker pull --platform linux/arm64 kalilinux/kali-rolling:arm64
+
+      - name: Create Kali ARM64 container
+        run: |
+          docker run --platform linux/arm64 \
+            --name a52q-kali-rootfs \
+            -d --entrypoint /bin/bash \
+            kalilinux/kali-rolling:arm64 \
+            -lc "sleep infinity"
+
+      - name: Install boot and system packages
+        run: |
+          docker exec a52q-kali-rootfs bash -lc '
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+
+            printf "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware\n" > /etc/apt/sources.list
+
+            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
+            chmod 755 /usr/sbin/policy-rc.d
+
+            apt-get update
+
+            apt-get install -y --no-install-recommends \
+              systemd-sysv \
+              dbus \
+              udev \
+              sudo \
+              iproute2 \
+              iputils-ping \
+              net-tools \
+              openssh-server \
+              ca-certificates
+
+            rm -f /usr/sbin/policy-rc.d
+            mkdir -p /var/lib/dbus /var/lib/systemd
+            apt-get clean
+            rm -rf /var/lib/apt/lists/*
+          '
+
+      - name: Verify ARM64 RootFS and init
+        run: |
+          docker exec a52q-kali-rootfs bash -lc '
+            set -e
+            test -x /lib/systemd/systemd
+            test -L /sbin/init
+            dpkg-query -W systemd systemd-sysv
+            file /lib/systemd/systemd
+            readlink /sbin/init
+          '
+
+      - name: Export RootFS
+        run: |
+          docker export a52q-kali-rootfs -o a52q-kali-arm64-rootfs.tar
+          gzip -1 a52q-kali-arm64-rootfs.tar
+          sha256sum a52q-kali-arm64-rootfs.tar.gz > a52q-kali-arm64-rootfs.sha256
+
+      - name: Upload RootFS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52q-kali-arm64-rootfs
+          path: |
+            a52q-kali-arm64-rootfs.tar.gz
+            a52q-kali-arm64-rootfs.sha256
+          if-no-files-found: error
+          retention-days: 30
+          
