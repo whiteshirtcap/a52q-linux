@@ -132,13 +132,38 @@ jobs:
             readlink /sbin/init
           '
 
+      
       - name: Export RootFS preserving metadata
         run: |
           set -euo pipefail
-          docker exec a52q-kali-rootfs tar --numeric-owner --xattrs --acls -C / -cJf /tmp/a52q-kali-arm64-rootfs.tar.xz .
-          docker cp a52q-kali-rootfs:/tmp/a52q-kali-arm64-rootfs.tar.xz a52q-kali-arm64-rootfs.tar.xz
-          sha256sum a52q-kali-arm64-rootfs.tar.xz > a52q-kali-arm64-rootfs.tar.xz.sha256
+
+          docker exec a52q-kali-rootfs tar \
+            --numeric-owner \
+            --xattrs \
+            --acls \
+            --one-file-system \
+            --exclude='./proc/*' \
+            --exclude='./sys/*' \
+            --exclude='./dev/*' \
+            --exclude='./run/*' \
+            --exclude='./tmp/*' \
+            --exclude='./mnt/*' \
+            --exclude='./media/*' \
+            -C / -cJf - . \
+            > a52q-kali-arm64-rootfs.tar.xz
+
+          test -s a52q-kali-arm64-rootfs.tar.xz
+          xz -t a52q-kali-arm64-rootfs.tar.xz
+          sha256sum a52q-kali-arm64-rootfs.tar.xz \
+            > a52q-kali-arm64-rootfs.tar.xz.sha256
           ls -lh a52q-kali-arm64-rootfs.tar.xz
+          
+        
+          
+          
+          
+          
+          
 
       - name: Upload Kali RootFS
         uses: actions/upload-artifact@v4
