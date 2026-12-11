@@ -50,7 +50,8 @@ jobs:
               iputils-ping \
               net-tools \
               openssh-server \
-              ca-certificates
+              ca-certificates \
+              file
 
             rm -f /usr/sbin/policy-rc.d
             mkdir -p /var/lib/dbus /var/lib/systemd
