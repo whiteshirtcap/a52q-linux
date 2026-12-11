@@ -1,0 +1,152 @@
+name: A52Q Pure Kali Build (Kernel + RootFS)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-kernel:
+    name: Build A52Q EFI kernel, DTB and modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libssl-dev libelf-dev device-tree-compiler gcc-aarch64-linux-gnu git make python3 kmod
+
+      - name: Clone A52Q integration kernel
+        run: |
+          git clone --depth 1 --branch obs/a52q-integ https://github.com/miromraz/linux.git kernel
+
+      - name: Configure kernel
+        working-directory: kernel
+        run: |
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- a52q_defconfig
+
+      - name: Verify EFI and storage support in config
+        working-directory: kernel
+        run: |
+          set -euo pipefail
+          grep -qx 'CONFIG_EFI=y' .config
+          grep -qx 'CONFIG_EFI_STUB=y' .config
+          grep -qx 'CONFIG_EFI_ZBOOT=y' .config
+          grep -qx 'CONFIG_BLK_DEV_INITRD=y' .config
+          grep -qx 'CONFIG_SCSI_UFSHCD=y' .config
+          grep -qx 'CONFIG_SCSI_UFS_QCOM=y' .config
+          grep -qx 'CONFIG_EXT4_FS=y' .config
+          grep -qx 'CONFIG_FAT_FS=y' .config
+
+      - name: Build EFI kernel, modules and device trees
+        working-directory: kernel
+        run: |
+          set -euo pipefail
+          make -j2 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- vmlinuz.efi dtbs modules
+
+      - name: Install modules into staging tree
+        working-directory: kernel
+        run: |
+          set -euo pipefail
+          KREL="$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
+          STAGE="$GITHUB_WORKSPACE/staging"
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH="$STAGE" modules_install
+          sudo depmod -b "$STAGE" "$KREL"
+          test -s "$STAGE/lib/modules/$KREL/modules.dep"
+          echo "$KREL" > "$GITHUB_WORKSPACE/KERNELRELEASE"
+
+      - name: Verify and package kernel artifacts
+        run: |
+          set -euo pipefail
+          KREL="$(cat KERNELRELEASE)"
+          mkdir -p package/boot package/lib/modules
+          test -s kernel/arch/arm64/boot/vmlinuz.efi
+          test -s kernel/arch/arm64/boot/dts/qcom/sm7125-samsung-a52q.dtb
+          cp kernel/arch/arm64/boot/vmlinuz.efi package/boot/
+          cp kernel/arch/arm64/boot/dts/qcom/sm7125-samsung-a52q.dtb package/boot/
+          cp -a "staging/lib/modules/$KREL" package/lib/modules/
+          cp kernel/.config package/
+          printf '%s\n' "$KREL" > package/KERNELRELEASE
+          file package/boot/*
+          du -sh package/lib/modules
+          (cd package && sha256sum boot/* KERNELRELEASE > SHA256SUMS)
+          tar --numeric-owner --xattrs --acls -C package -cJf a52q-kernel-efi-modules.tar.xz .
+          sha256sum a52q-kernel-efi-modules.tar.xz > a52q-kernel-efi-modules.tar.xz.sha256
+
+      - name: Upload kernel bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52q-kernel-efi-modules
+          path: |
+            a52q-kernel-efi-modules.tar.xz
+            a52q-kernel-efi-modules.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  build-kali-rootfs:
+    name: Build Kali ARM64 base RootFS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Enable ARM64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Pull official Kali ARM64 image
+        run: |
+          docker pull --platform linux/arm64 kalilinux/kali-rolling:arm64
+
+      - name: Create and configure Kali container
+        run: |
+          set -euo pipefail
+          docker run --platform linux/arm64 --name a52q-kali-rootfs -d --entrypoint /bin/bash kalilinux/kali-rolling:arm64 -lc "sleep infinity"
+          docker exec a52q-kali-rootfs bash -lc '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            printf "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware\n" > /etc/apt/sources.list
+            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
+            chmod 755 /usr/sbin/policy-rc.d
+            apt-get update
+            apt-get install -y --no-install-recommends systemd-sysv dbus udev sudo iproute2 iputils-ping net-tools openssh-server ca-certificates file initramfs-tools
+            rm -f /usr/sbin/policy-rc.d
+            mkdir -p /var/lib/dbus /var/lib/systemd /boot/EFI/BOOT
+            echo a52q-kali > /etc/hostname
+            : > /etc/fstab
+            apt-get clean
+            rm -rf /var/lib/apt/lists/*
+          '
+
+      - name: Verify Kali ARM64 RootFS
+        run: |
+          set -euo pipefail
+          docker exec a52q-kali-rootfs bash -lc '
+            set -e
+            test -x /lib/systemd/systemd
+            test -L /sbin/init
+            test -x /usr/bin/apt
+            dpkg --print-architecture | grep -qx arm64
+            dpkg-query -W systemd systemd-sysv initramfs-tools
+            file /lib/systemd/systemd
+            readlink /sbin/init
+          '
+
+      - name: Export RootFS preserving metadata
+        run: |
+          set -euo pipefail
+          docker exec a52q-kali-rootfs tar --numeric-owner --xattrs --acls -C / -cJf /tmp/a52q-kali-arm64-rootfs.tar.xz .
+          docker cp a52q-kali-rootfs:/tmp/a52q-kali-arm64-rootfs.tar.xz a52q-kali-arm64-rootfs.tar.xz
+          sha256sum a52q-kali-arm64-rootfs.tar.xz > a52q-kali-arm64-rootfs.tar.xz.sha256
+          ls -lh a52q-kali-arm64-rootfs.tar.xz
+
+      - name: Upload Kali RootFS
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52q-kali-arm64-rootfs
+          path: |
+            a52q-kali-arm64-rootfs.tar.xz
+            a52q-kali-arm64-rootfs.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 30
+          
