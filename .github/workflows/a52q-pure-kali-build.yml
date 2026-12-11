@@ -142,13 +142,13 @@ jobs:
             --xattrs \
             --acls \
             --one-file-system \
-            --exclude='./proc/*' \
-            --exclude='./sys/*' \
-            --exclude='./dev/*' \
-            --exclude='./run/*' \
-            --exclude='./tmp/*' \
-            --exclude='./mnt/*' \
-            --exclude='./media/*' \
+            --exclude='./proc' \
+            --exclude='./sys' \
+            --exclude='./dev' \
+            --exclude='./run' \
+            --exclude='./tmp' \
+            --exclude='./mnt' \
+            --exclude='./media' \
             -C / -cJf - . \
             > a52q-kali-arm64-rootfs.tar.xz
 
