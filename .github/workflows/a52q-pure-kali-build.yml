@@ -109,7 +109,7 @@ jobs:
             printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
             chmod 755 /usr/sbin/policy-rc.d
             apt-get update
-            apt-get install -y --no-install-recommends systemd-sysv dbus udev sudo iproute2 iputils-ping net-tools openssh-server ca-certificates file initramfs-tools
+            apt-get install -y --no-install-recommends systemd-sysv dbus udev sudo iproute2 iputils-ping net-tools openssh-server ca-certificates file initramfs-tools xz-utils
             rm -f /usr/sbin/policy-rc.d
             mkdir -p /var/lib/dbus /var/lib/systemd /boot/EFI/BOOT
             echo a52q-kali > /etc/hostname
